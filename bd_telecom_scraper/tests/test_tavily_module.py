@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -41,6 +41,12 @@ class _StubHttpClient:
 def test_tavily_discovery_dedup_extract_fallback_cooldown_and_budget(tmp_path: Path) -> None:
     db_path = tmp_path / "tavily_test.db"
 
+    # Use dynamic recent timestamps so the 14-day lookback window never drifts out of range
+    recent_dt = datetime.now(DHAKA_TZ) - timedelta(days=1)
+    recent_utc_1 = recent_dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recent_utc_2 = (recent_dt + timedelta(hours=2)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recent_utc_3 = (recent_dt + timedelta(hours=4)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
     # Seed one already-collected article to verify duplicate API call / fetch suppression
     store = ArticleStore(db_path)
     store.save_article(
@@ -51,8 +57,8 @@ def test_tavily_discovery_dedup_extract_fallback_cooldown_and_budget(tmp_path: P
             publisher="The Business Standard",
             source_id="tbsnews",
             language="en",
-            published_at=datetime(2026, 11, 24, 10, 0, tzinfo=DHAKA_TZ),
-            scraped_at=datetime(2026, 11, 24, 11, 0, tzinfo=DHAKA_TZ),
+            published_at=recent_dt,
+            scraped_at=recent_dt + timedelta(hours=1),
             summary="Already in database.",
             content="Already in database body text.",
             entities=["Grameenphone"],
@@ -79,21 +85,21 @@ def test_tavily_discovery_dedup_extract_fallback_cooldown_and_budget(tmp_path: P
                             "url": "https://www.tbsnews.net/tech/already-collected-story?utm_source=tavily",
                             "title": "Grameenphone already collected story",
                             "content": "Duplicate snippet.",
-                            "published_date": "2026-11-24T10:00:00Z",
+                            "published_date": recent_utc_1,
                             "score": 0.95,
                         },
                         {
                             "url": "https://www.reuters.com/technology/veon-banglalink-ai-network-2026",
                             "title": "VEON and Banglalink expand 4G and AI services in Bangladesh",
                             "content": "VEON and Banglalink expand 4G network and AI services.",
-                            "published_date": "2026-11-24T12:00:00Z",
+                            "published_date": recent_utc_2,
                             "score": 0.92,
                         },
                         {
                             "url": "https://www.kalerkantho.com/online/business/2026/11/24/btrc-5g-spectrum",
                             "title": "BTRC announces new 5G spectrum roadmap for Grameenphone and Robi",
                             "content": "BTRC announced 5G spectrum plans.",
-                            "published_date": "2026-11-24T14:00:00Z",
+                            "published_date": recent_utc_3,
                             "score": 0.90,
                         },
                     ]
